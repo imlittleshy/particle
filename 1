@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>炫酷粒子互动</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a2e; /* 深色背景 */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: -1; /* 让canvas在背景层 */
+        }
+
+        .input-container {
+            position: relative;
+            z-index: 1;
+            margin-top: 5vh; /* 顶部留一些空间 */
+            text-align: center;
+        }
+
+        #textInput {
+            width: 300px;
+            padding: 10px 15px;
+            border: 1px solid #4a4a6e;
+            border-radius: 25px;
+            background-color: #2a2a4e;
+            color: #e0e0e0;
+            font-size: 1.2em;
+            outline: none;
+            box-shadow: 0 0 15px rgba(100, 100, 255, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        #textInput:focus {
+            border-color: #7a7ac0;
+            box-shadow: 0 0 20px rgba(120, 120, 255, 0.5);
+        }
+
+        .instructions {
+            margin-top: 15px;
+            font-size: 0.9em;
+            color: #a0a0c0;
+        }
+    </style>
+</head>
+<body>
+    <div class="input-container">
+        <input type="text" id="textInput" placeholder="输入文字或Emoji，看粒子跳舞...">
+        <div class="instructions">尝试输入文字或Emoji，然后按Enter键或等待片刻</div>
+    </div>
+    <canvas id="particleCanvas"></canvas>
+
+    <script>
+        // 获取Canvas元素和上下文
+        const canvas = document.getElementById('particleCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 设置Canvas尺寸
+        let W, H;
+        const setCanvasSize = () => {
+            W = canvas.width = window.innerWidth;
+            H = canvas.height = window.innerHeight;
+        };
+        setCanvasSize();
+        window.addEventListener('resize', setCanvasSize);
+
+        // 配置参数
+        const PARTICLE_COUNT = 900; // 粒子数量在800-1000之间
+        const MAX_PARTICLE_SIZE = 3;
+        const MIN_PARTICLE_SIZE = 1;
+        const CONNECTION_DISTANCE = 80; // 粒子连接的距离
+        const CONNECTION_LINE_WIDTH = 0.3;
+        const GLOW_EFFECT_STRENGTH = 8; // 发光效果强度
+        const FLOATING_SPEED = 0.05; // 粒子默认飘动速度
+        const TARGET_ATTRACTION_SPEED = 0.03; // 粒子向目标汇聚的速度
+        const EASE_FACTOR = 0.08; // 动画缓动因子
+
+        // 粒子类
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.targetX = x; // 目标X坐标
+                this.targetY = y; // 目标Y坐标
+                this.vx = (Math.random() - 0.5) * FLOATING_SPEED; // 随机X速度
+                this.vy = (Math.random() - 0.5) * FLOATING_SPEED; // 随机Y速度
+                this.size = Math.random() * (MAX_PARTICLE_SIZE - MIN_PARTICLE_SIZE) + MIN_PARTICLE_SIZE;
+                this.color = `hsl(${Math.random() * 30 + 200}, 100%, ${Math.random() * 30 + 70}%)`; // 浅蓝色到白色的HUE
+                this.opacity = Math.random() * 0.5 + 0.3; // 随机初始透明度
+                this.baseOpacity = this.opacity; // 基础透明度
+            }
+
+            // 更新粒子位置
+            update() {
+                // 缓慢向目标点移动
+                this.x += (this.targetX - this.x) * TARGET_ATTRACTION_SPEED;
+                this.y += (this.targetY - this.y) * TARGET_ATTRACTION_SPEED;
+
+                // 如果接近目标点，则进行默认的飘动
+                if (Math.abs(this.x - this.targetX) < 1 && Math.abs(this.y - this.targetY) < 1) {
+                    this.x += this.vx;
+                    this.y += this.vy;
+
+                    // 边界反弹
+                    if (this.x < 0 || this.x > W) this.vx *= -1;
+                    if (this.y < 0 || this.y > H) this.vy *= -1;
+
+                    // 保持在屏幕内
+                    this.x = Math.max(0, Math.min(W, this.x));
+                    this.y = Math.max(0, Math.min(H, this.y));
+                }
+
+                // 随机调整透明度，营造闪烁效果
+                this.opacity = this.baseOpacity + Math.sin(Date.now() * 0.005 + this.x * 0.01) * 0.2;
+            }
+
+            // 绘制粒子
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color; // 直接使用hsl颜色
+                ctx.shadowBlur = GLOW_EFFECT_STRENGTH;
+                ctx.shadowColor = this.color; // 阴影颜色与粒子颜色相同
+                ctx.globalAlpha = this.opacity; // 应用透明度
+                ctx.fill();
+            }
+        }
+
+        // 初始化粒子数组
+        let particles = [];
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            particles.push(new Particle(Math.random() * W, Math.random() * H));
+        }
+
+        // 绘制连接线
+        const drawConnections = () => {
+            ctx.beginPath();
+            ctx.lineWidth = CONNECTION_LINE_WIDTH;
+            ctx.strokeStyle = `rgba(150, 150, 255, 0.1)`; // 浅蓝色连接线
+
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                for (let j = i + 1; j < PARTICLE_COUNT; j++) {
+                    const p1 = particles[i];
+                    const p2 = particles[j];
+                    const dist = Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+
+                    if (dist < CONNECTION_DISTANCE) {
+                        const opacity = 1 - (dist / CONNECTION_DISTANCE);
+                        ctx.strokeStyle = `rgba(150, 150, 255, ${opacity * 0.15})`; // 根据距离调整透明度
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                    }
+                }
+            }
+            ctx.stroke();
+        };
+
+        // 动画主循环
+        const animate = () => {
+            ctx.clearRect(0, 0, W, H); // 清除画布
+            ctx.shadowBlur = 0; // 重置阴影，避免影响背景
+
+            drawConnections(); // 绘制连接线
+
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        };
+
+        animate(); // 启动动画
+
+        // ---------- 文字/Emoji 粒子化逻辑 ----------
+        const textInput = document.getElementById('textInput');
+        let currentText = '';
+        let timeoutId;
+
+        // 创建一个离屏Canvas用于绘制文字和获取像素数据
+        const offscreenCanvas = document.createElement('canvas');
+        const offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true }); // 开启willReadFrequently优化
+
+        // 根据文本内容更新粒子目标位置
+        const updateParticleTargets = (text) => {
+            if (!text) {
+                // 如果没有文字，粒子回到随机漂浮状态
+                particles.forEach(p => {
+                    p.targetX = Math.random() * W;
+                    p.targetY = Math.random() * H;
+                });
+                return;
+            }
+
+            // 调整离屏Canvas尺寸，确保能容纳文字
+            const fontSize = Math.floor(Math.min(W, H) / 8); // 根据屏幕尺寸调整字体大小
+            offscreenCanvas.width = W;
+            offscreenCanvas.height = H;
+
+            offscreenCtx.clearRect(0, 0, offscreenCanvas.width, offscreenCanvas.height);
+            // 确保字体包含Emoji支持
+            offscreenCtx.font = `bold ${fontSize}px Arial, 'Segoe UI Emoji', 'Apple Color Emoji', 'Segoe UI Symbol', 'Noto Color Emoji'`;
+            offscreenCtx.fillStyle = '#ffffff'; // 白色用于绘制文字，方便提取像素
+            offscreenCtx.textAlign = 'center';
+            offscreenCtx.textBaseline = 'middle';
+
+            const textX = W / 2;
+            const textY = H / 2;
+
+            offscreenCtx.fillText(text, textX, textY);
+
+            // 获取像素数据
+            const imageData = offscreenCtx.getImageData(0, 0, offscreenCanvas.width, offscreenCanvas.height);
+            const data = imageData.data;
+            const pixelPositions = [];
+
+            // 遍历像素数据，找到有颜色的像素点
+            // 为了提高性能，可以采样像素点，而不是遍历所有像素
+            const pixelSampleRate = 4; // 每隔4个像素采样一次
+            for (let i = 0; i < data.length; i += 4 * pixelSampleRate) {
+                const x = ((i / 4) % offscreenCanvas.width);
+                const y = Math.floor((i / 4) / offscreenCanvas.width);
+
+                // 检查当前像素及其周围像素，确保能捕捉到细小的图形
+                let hasColor = false;
+                for(let dx = 0; dx < pixelSampleRate; dx++) {
+                    for(let dy = 0; dy < pixelSampleRate; dy++) {
+                        const currentPixelIndex = ((y + dy) * offscreenCanvas.width + (x + dx)) * 4;
+                        if (data[currentPixelIndex + 3] > 0) { // 如果像素的alpha通道不为0
+                            hasColor = true;
+                            break;
+                        }
+                    }
+                    if (hasColor) break;
+                }
+
+                if (hasColor) {
+                    pixelPositions.push({ x: x, y: y });
+                }
+            }
+
+            // 将粒子目标位置映射到文字像素点
+            const numPixels = pixelPositions.length;
+            
+            // 对像素点进行随机排序，以确保粒子均匀分布
+            pixelPositions.sort(() => 0.5 - Math.random());
+
+            particles.forEach((p, index) => {
+                const targetPixelIndex = Math.floor(index * numPixels / PARTICLE_COUNT);
+                if (pixelPositions[targetPixelIndex]) {
+                    // 稍微偏移粒子位置，增加随机性
+                    p.targetX = pixelPositions[targetPixelIndex].x + (Math.random() - 0.5) * 5;
+                    p.targetY = pixelPositions[targetPixelIndex].y + (Math.random() - 0.5) * 5;
+                } else {
+                    // 如果像素点不够粒子数量，则多余的粒子回到随机位置
+                    p.targetX = Math.random() * W;
+                    p.targetY = Math.random() * H;
+                }
+            });
+        };
+
+        // 输入框事件监听
+        textInput.addEventListener('input', () => {
+            clearTimeout(timeoutId);
+            timeoutId = setTimeout(() => {
+                currentText = textInput.value.trim();
+                updateParticleTargets(currentText);
+            }, 300); // 延迟300ms处理输入，避免频繁更新
+        });
+
+        textInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                clearTimeout(timeoutId); // 立即处理Enter键
+                currentText = textInput.value.trim();
+                updateParticleTargets(currentText);
+            }
+        });
+
+        // 页面加载后立即设置初始粒子状态 (如果输入框有默认值或者空值)
+        window.addEventListener('load', () => {
+            updateParticleTargets(textInput.value.trim());
+        });
+
+    </script>
+</body>
+</html>
